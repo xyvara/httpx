@@ -1,4 +1,5 @@
 import io
+import os
 import typing
 
 import pytest
@@ -60,6 +61,34 @@ async def test_bytesio_content():
 
     assert request.headers == {"Host": "www.example.com", "Content-Length": "13"}
     assert content == b"Hello, world!"
+
+
+@pytest.mark.anyio
+async def test_partially_read_bytesio_content():
+    # Only the bytes from the current position onwards are sent, so the
+    # 'Content-Length' header should match the remaining length.
+    content = io.BytesIO(b"Hello, world!")
+    content.seek(5)
+    request = httpx.Request(method, url, content=content)
+
+    assert request.headers == {"Host": "www.example.com", "Content-Length": "8"}
+    assert b"".join(list(request.stream)) == b", world!"
+
+
+@pytest.mark.anyio
+async def test_pipe_content():
+    # Pipes report a size of 0 from `fstat`, but their length is not
+    # actually known upfront, so chunked encoding should be used.
+    read_fd, write_fd = os.pipe()
+    os.write(write_fd, b"Hello, world!")
+    os.close(write_fd)
+    with os.fdopen(read_fd, "rb") as pipe:
+        request = httpx.Request(method, url, content=pipe)
+        assert request.headers == {
+            "Host": "www.example.com",
+            "Transfer-Encoding": "chunked",
+        }
+        assert b"".join(list(request.stream)) == b"Hello, world!"
 
 
 @pytest.mark.anyio

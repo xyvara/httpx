@@ -439,6 +439,19 @@ def test_multipart_rewinds_files():
         assert b"\r\nHello, world!\r\n" in response.content
 
 
+def test_multipart_partially_read_file_length():
+    # Multipart uploads rewind the file, so the 'Content-Length' header
+    # should cover the whole file even if it has been partially read.
+    upload = io.BytesIO(b"Hello, world!")
+    upload.seek(5)
+    files = {"file": upload}
+    request = httpx.Request("POST", "https://www.example.com/", files=files)
+    content = request.read()
+
+    assert b"\r\nHello, world!\r\n" in content
+    assert request.headers["Content-Length"] == str(len(content))
+
+
 class TestHeaderParamHTML5Formatting:
     def test_unicode(self):
         filename = "n\u00e4me"

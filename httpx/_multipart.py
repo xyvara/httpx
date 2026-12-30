@@ -174,6 +174,14 @@ class FileField:
         if isinstance(self.file, (str, bytes)):
             return len(headers) + len(to_bytes(self.file))
 
+        # `render_data` rewinds the file before reading it, so measure
+        # the length from the start of the file, not the current position.
+        if hasattr(self.file, "seek"):
+            try:
+                self.file.seek(0)
+            except io.UnsupportedOperation:
+                pass
+
         file_length = peek_filelike_length(self.file)
 
         # If we can't determine the filesize without reading it into memory,

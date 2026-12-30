@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import stat
 import typing
 from urllib.request import getproxies
 
@@ -94,27 +95,40 @@ def unquote(value: str) -> str:
 
 def peek_filelike_length(stream: typing.Any) -> int | None:
     """
-    Given a file-like stream object, return its length in number of bytes
+    Given a file-like stream object, return the number of bytes remaining to be read
     without reading it into memory.
     """
     try:
         # Is it an actual file?
         fd = stream.fileno()
-        # Yup, seems to be an actual file.
-        length = os.fstat(fd).st_size
+        file_stat = os.fstat(fd)
     except (AttributeError, OSError):
-        # No... Maybe it's something that supports random access, like `io.BytesIO`?
-        try:
-            # Assuming so, go to end of stream to figure out its length,
-            # then put it back in place.
-            offset = stream.tell()
-            length = stream.seek(0, os.SEEK_END)
-            stream.seek(offset)
-        except (AttributeError, OSError):
-            # Not even that? Sorry, we're doomed...
-            return None
+        file_stat = None
 
-    return length
+    if file_stat is not None and stat.S_ISREG(file_stat.st_mode):
+        # Yup, it's a regular file. Only the bytes from the current
+        # position onwards will be read, so return the remaining length.
+        try:
+            offset = stream.tell()
+        except (AttributeError, OSError):
+            return None
+        return max(file_stat.st_size - offset, 0)
+
+    # No... Maybe it's something that supports random access, like `io.BytesIO`?
+    # Non-regular files such as pipes also end up here: they report a size
+    # of 0 from `fstat`, and seeking them will fail, giving `None` below.
+    try:
+        # Assuming so, go to end of stream to figure out its length,
+        # then put it back in place.
+        offset = stream.tell()
+        stream.seek(0, os.SEEK_END)
+        length = stream.tell()
+        stream.seek(offset)
+    except (AttributeError, OSError):
+        # Not even that? Sorry, we're doomed...
+        return None
+
+    return max(length - offset, 0)
 
 
 class URLPattern:
